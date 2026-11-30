@@ -1,0 +1,28 @@
+--- a/src/g1_gestures/CMakeLists.txt
++++ b/src/g1_gestures/CMakeLists.txt
+@@ -47,6 +47,9 @@
+ ament_target_dependencies(g1_gesture_control ${DEPENDENCY_LIST})
+ target_link_libraries(g1_gesture_control ruckig::ruckig)
+ 
++add_executable(g1_joy_loco src/g1_joy_loco.cpp)
++ament_target_dependencies(g1_joy_loco ${DEPENDENCY_LIST})
++
+ add_executable(g1_pd_demo src/g1_pd_demo.cpp)
+ ament_target_dependencies(g1_pd_demo ${DEPENDENCY_LIST})
+ target_link_libraries(g1_pd_demo ruckig::ruckig)
+@@ -61,6 +64,7 @@
+ ament_target_dependencies(robot_status ${DEPENDENCY_LIST})
+ 
+ install(TARGETS g1_gesture_control)
++install(TARGETS g1_joy_loco)
+ install(TARGETS g1_pd_demo)
+ install(TARGETS g1_tts)
+ install(TARGETS hands_controller)
+@@ -68,6 +72,7 @@
+ 
+ install(TARGETS
+ 	g1_gesture_control
++	g1_joy_loco
+ 	g1_pd_demo
+ 	hands_controller
+ 	robot_status

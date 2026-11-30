@@ -28,3 +28,18 @@ def test_study_buttons_are_single_buttons():
 
 def test_short_joy_message_does_not_crash():
     assert joy_map.decode([0.0], [0, 1]) == 'stop'
+
+
+def test_walk_stick_holds_deadman_and_is_not_a_gesture():
+    axes, buttons = joy_map.stick(turn_right=0.5, forward=1.0)
+    assert buttons[joy_map.LB] == 1 and sum(buttons) == 1
+    assert axes[joy_map.LEFT_Y] == 1.0
+    assert axes[joy_map.RIGHT_X] == -0.5          # right turn = negative on Joy
+    assert axes[joy_map.RT] == joy_map.TRIGGER_REST
+    assert joy_map.decode(axes, buttons) is None   # JoyHandler ignores it
+    assert not joy_map.is_neutral(buttons)
+
+
+def test_stick_clamps():
+    axes, _ = joy_map.stick(turn_right=-3, forward=-2)
+    assert axes[joy_map.LEFT_Y] == -1.0 and axes[joy_map.RIGHT_X] == 1.0

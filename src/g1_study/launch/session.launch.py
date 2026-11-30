@@ -36,6 +36,7 @@ TOPICS = [
     '/study/cue',           # researcher cues (task start, stop request)
     '/gesture_state',       # controller busy / e_stop / armed, 20 Hz
     '/gesture_status',
+    '/loco_state',          # g1_joy_loco walking state (if it runs on the G1)
     '/rosout',              # controller warnings ("STOP (joy)", CSV errors)
 ]
 
@@ -55,7 +56,8 @@ def _git_info():
 def _setup(context):
     arg = {k: LaunchConfiguration(k).perform(context) for k in (
         'participant', 'condition', 'order', 'phase', 'data_root', 'gesture_dir',
-        'controller_package', 'controller_executable', 'record_lowstate', 'start_controller')}
+        'controller_package', 'controller_executable', 'record_lowstate', 'start_controller',
+        'enable_walk')}
 
     errors = []
     if not re.fullmatch(r'P\d{2,3}', arg['participant']):
@@ -94,6 +96,7 @@ def _setup(context):
         'git_commit': commit,
         'git_dirty': dirty,
         'gesture_dir': arg['gesture_dir'],
+        'walk_enabled_on_touchscreen': arg['enable_walk'].lower() == 'true',
     }
     with open(os.path.join(session_dir, 'meta.yaml'), 'w') as f:
         yaml.safe_dump(meta, f, sort_keys=False)
@@ -121,7 +124,8 @@ def _setup(context):
     else:
         actions.append(Node(package='g1_cheer_ui', executable='cheer_gui',
                             name='g1_cheer_touchscreen', output='screen',
-                            parameters=[{'fullscreen': True}]))
+                            parameters=[{'fullscreen': True,
+                                         'enable_walk': arg['enable_walk'].lower() == 'true'}]))
     return actions
 
 
@@ -137,6 +141,8 @@ def generate_launch_description():
         DeclareLaunchArgument('controller_executable', default_value='g1_gesture_control'),
         DeclareLaunchArgument('start_controller', default_value='false',
                               description='Only for bench tests with the controller on the Pi'),
+        DeclareLaunchArgument('enable_walk', default_value='true',
+                              description='Show the hold-to-walk pad on the touchscreen'),
         DeclareLaunchArgument('record_lowstate', default_value='false',
                               description='Also record raw /lowstate (500 Hz; use an SSD)'),
         OpaqueFunction(function=_setup),

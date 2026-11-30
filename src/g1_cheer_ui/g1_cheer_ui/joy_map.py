@@ -5,6 +5,8 @@ patched ``CustomGestureController::JoyHandler`` reads. Same button map in every 
 
     Y = wave     X = wings     B = stop (no-op when idle)     A = continue (CSV Wait rows)
     SELECT + START = gestures ON/OFF (researcher only)
+    LB held + left stick up/down = walk forward/back, right stick left/right = turn
+    (read by g1_joy_loco on the G1; releasing LB stops walking)
 
 After any press the controller ignores input until it sees a message with every button at 0,
 so each press must be followed by :func:`neutral`.
@@ -22,7 +24,7 @@ SELECT, GUIDE, START = 4, 5, 6
 LSTICK, RSTICK, LB, RB = 7, 8, 9, 10
 DPAD_UP, DPAD_DOWN, DPAD_LEFT, DPAD_RIGHT = 11, 12, 13, 14
 
-LT, RT = 4, 5
+LEFT_X, LEFT_Y, RIGHT_X, RIGHT_Y, LT, RT = 0, 1, 2, 3, 4, 5
 TRIGGER_REST = 1.0
 TRIGGER_PRESSED = -1.0
 
@@ -55,6 +57,19 @@ def press(action: str) -> Tuple[List[float], List[int]]:
         buttons[b] = 1
     if trigger:
         axes[RT] = TRIGGER_PRESSED
+    return axes, buttons
+
+
+def stick(turn_right: float, forward: float) -> Tuple[List[float], List[int]]:
+    """Walk command: LB held (deadman), forward on the left stick, turn on the right stick.
+
+    Inputs are -1..1 with right/up positive (screen convention). Joy sticks use left = +1,
+    so turning right is a negative right-stick X.
+    """
+    axes, buttons = neutral()
+    axes[LEFT_Y] = max(-1.0, min(1.0, float(forward)))
+    axes[RIGHT_X] = -max(-1.0, min(1.0, float(turn_right)))
+    buttons[LB] = 1
     return axes, buttons
 
 

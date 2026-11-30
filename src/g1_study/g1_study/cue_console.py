@@ -36,7 +36,10 @@ TASK_CUES = {
     '2': ('wings', 'Please start wings up.'),
     '3': ('switch_wave', 'Please switch to the wave.'),
     '4': ('switch_wings', 'Please switch to wings up.'),
-    's': ('stop_request', 'Stop the routine now.'),
+    '5': ('point_left', 'Please point left.'),
+    '6': ('point_right', 'Please point right.'),
+    'w': ('walk_forward', 'Please walk forward.'),
+    's': ('stop_request', 'Stop the robot now.'),
 }
 MARK_CUES = {
     'e': ('trial_end', None),
@@ -45,7 +48,8 @@ MARK_CUES = {
 }
 
 HELP = """
-  1 wave   2 wings   3 switch->wave   4 switch->wings   s STOP REQUEST
+  1 wave   2 wings   3 switch->wave   4 switch->wings   5 point L   6 point R
+  w walk forward   s STOP REQUEST
   e end trial   x void trial   m marker   o gestures ON/OFF (admin)   q quit
 """
 

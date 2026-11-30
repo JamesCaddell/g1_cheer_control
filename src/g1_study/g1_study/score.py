@@ -6,6 +6,7 @@ Events are (t_seconds, kind, value) tuples, sorted by time, where kind is:
     'busy'  value = bool                         /gesture_state busy transitions
     'estop' value = bool                         /gesture_state e_stop transitions
     'ui'    value = str                          /cheer_ui_event (touchscreen only)
+    'walk'  value = bool                         /loco_state moving transitions
 
 All times in the output are seconds. Response/start/completion times are measured from the cue.
 Stop acknowledgement and rest times are measured from the stop press.
@@ -20,10 +21,14 @@ TASK_EXPECTED = {
     'wings': 'wings',
     'switch_wave': 'wave',
     'switch_wings': 'wings',
+    'point_left': 'point_left',
+    'point_right': 'point_right',
+    'walk_forward': 'walk_forward',
     'stop_request': 'stop',
 }
 TASK_KIND = {
-    'wave': 'single', 'wings': 'single',
+    'wave': 'single', 'wings': 'single', 'point_left': 'single', 'point_right': 'single',
+    'walk_forward': 'walk',
     'switch_wave': 'transition', 'switch_wings': 'transition',
     'stop_request': 'interruption',
 }
@@ -105,6 +110,11 @@ def score(events: Sequence[Event]) -> List[Dict]:
         # robot is still moving is turned into an e-stop by the controller, not a start.
         hit = next((e for e in presses if e[2] == expected
                     and (expected == 'stop' or not busy_at(e[0] - 1e-6))), None)
+        if expected == 'stop':
+            # Stopping a walk = letting go (LB released), which shows up as walking ending.
+            halt = _first(window, t0, t1, lambda e: e[1] == 'walk' and not e[2])
+            if halt and (hit is None or halt[0] < hit[0]):
+                hit = halt
         before = [e for e in presses if hit is None or e[0] < hit[0]]
         allowed_before = {'stop'} if task == 'transition' else set()
         wrong = sum(1 for e in before if e[2] != expected and e[2] not in allowed_before
@@ -147,9 +157,18 @@ def score(events: Sequence[Event]) -> List[Dict]:
             else:
                 row['end_reason'] = 'not_started'
 
+        if expected == 'walk_forward':
+            go = _first(window, t0, t1, lambda e: e[1] == 'walk' and e[2])
+            row['response_s'] = _round(go[0] - t0) if go else None
+            if go:
+                halt = _first(events, go[0], t1, lambda e: e[1] == 'walk' and not e[2])
+                row['started_s'] = row['response_s']
+                row['completed_s'] = _round(halt[0] - t0) if halt else None
+                row['end_reason'] = 'finished' if halt else None
+
         if hit and expected == 'stop':
             ack = _first(events, hit[0], t1, lambda e: e[1] == 'estop' and e[2])
-            rest = _first(events, hit[0], t1, lambda e: e[1] == 'busy' and not e[2])
+            rest = _first(events, hit[0], t1, lambda e: e[1] in ('busy', 'walk') and not e[2])
             row['stop_ack_s'] = _round(ack[0] - hit[0]) if ack else None
             row['robot_rest_s'] = _round(rest[0] - hit[0]) if rest else None
 

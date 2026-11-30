@@ -37,12 +37,13 @@ def read_events(bag_dir):
     types = {t.name: get_message(t.type) for t in reader.get_all_topics_and_types()}
 
     events, joy, t_first = [], [], None
-    last_busy = last_estop = None
+    last_busy = last_estop = last_walk = None
     while reader.has_next():
         topic, data, t_ns = reader.read_next()     # t_ns = receive time on the Pi
         t_first = t_ns if t_first is None else t_first
         t = (t_ns - t_first) / 1e9
-        if topic not in ('/joy', '/study/cue', '/gesture_state', '/cheer_ui_event'):
+        if topic not in ('/joy', '/study/cue', '/gesture_state', '/cheer_ui_event',
+                         '/loco_state'):
             continue
         msg = deserialize_message(data, types[topic])
         if topic == '/joy':
@@ -53,6 +54,14 @@ def read_events(bag_dir):
             events.append((t, 'cue', (cue_id, int(rest) if rest.isdigit() else None)))
         elif topic == '/cheer_ui_event':
             events.append((t, 'ui', msg.data))
+        elif topic == '/loco_state':
+            try:
+                moving = bool(json.loads(msg.data).get('moving'))
+            except json.JSONDecodeError:
+                continue
+            if moving != last_walk:
+                events.append((t, 'walk', moving))
+                last_walk = moving
         else:
             try:
                 state = json.loads(msg.data)

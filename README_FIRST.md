@@ -23,6 +23,36 @@ with one clock (the Pi's receive time).
 Y = wave · X = wings · B = stop (no-op when idle) · A = continue · SELECT+START = gestures on/off.
 X, B, A and `/gesture_state` need `controller_patch/` applied on the G1.
 
+**Walking** (needs `g1_joy_loco` from `controller_patch/` running on the G1):
+hold LB + left stick up/down = forward/back, right stick left/right = turn. Release LB or press B
+to stop. Walking is blocked while a routine is running, and every velocity command expires after
+0.5 s, so the robot stops by itself if the Pi or the cable drops.
+
+## Touchscreen layout
+
+```
+┌──────────────┬──────────────────────────┬──────────────┐
+│  WINGS UP    │                          │   FORWARD    │
+│  THE WAVE    │      PREVIEW (video)     │ TURN L TURN R│
+│  POINT LEFT  │                          │     BACK     │
+│  POINT RIGHT ├──────────────┬───────────┤  (hold to    │
+│              │     HOLD     │   STOP    │    move)     │
+└──────────────┴──────────────┴───────────┴──────────────┘
+```
+
+1. Tap a routine (nothing moves).
+2. Press and hold HOLD: the preview plays and a 3 s countdown runs (`hold_ms`).
+   Letting go during the countdown cancels.
+3. At 0 the routine starts. Keep holding while it runs. Letting go sends stop (B): the arms
+   return to rest. B is ignored when the robot is idle, so letting go can never restart a
+   routine that already finished.
+4. Hold a direction on the right to walk; letting go stops.
+5. Arms and legs are exclusive: while one is in use the other side is disabled. (Walking holds
+   LB, and the gesture controller ignores presses until every button is released.)
+
+Previews: `src/g1_cheer_ui/media/` — `dance1_wings_up.mp4`, `dance2_wave.mp4`, `point_left.mp4`,
+`point_right.mp4`. Missing videos show "no preview video yet" and the routine still runs.
+
 ## 1. Pi setup (once)
 
 ```bash
@@ -48,7 +78,11 @@ On the G1 (`ssh unitree@192.168.123.164`), with CycloneDDS and `ROS_DOMAIN_ID=0`
 ```bash
 ros2 run g1_gestures g1_gesture_control --ros-args \
   -p gesture_dir:=/home/unitree/UNCW-G1-Humanoid-Robot/gestures
+ros2 run g1_gestures g1_joy_loco          # optional: walking (second terminal)
 ```
+
+Test walking with the robot standing in locomotion mode, on a clear floor, researcher on the
+Unitree remote. Start with lower limits: `--ros-args -p max_vx:=0.15 -p max_vyaw:=0.3`.
 
 On the Pi:
 
@@ -74,6 +108,7 @@ Terminal 1 (one launch per condition):
 ros2 launch g1_study session.launch.py participant:=P07 condition:=C2 order:=BCA
 #   C1 = Xbox (joy_node)   C2 = touchscreen   C3 = touchscreen + interruption
 #   order letters: A = C1, B = C2, C = C3   phase:=practice|test (default test)
+#   enable_walk:=false hides the walk pad
 ```
 
 It refuses to start unless the participant ID looks like `P07` and the condition and order are
@@ -84,7 +119,8 @@ Terminal 2 (ssh into the Pi is fine):
 
 ```bash
 ros2 run g1_study cue_console
-#   1 wave   2 wings   3 switch->wave   4 switch->wings   s STOP REQUEST
+#   1 wave   2 wings   3 switch->wave   4 switch->wings   5 point L   6 point R
+#   w walk forward   s STOP REQUEST
 #   e end trial   x void trial   m marker   o gestures ON/OFF   q quit
 ```
 
@@ -101,11 +137,11 @@ Writes `events.csv` + `trials.csv` per session and `all_trials.csv` for everythi
 
 | Column | Meaning |
 |---|---|
-| `response_s` | cue → first press that could take effect |
+| `response_s` | cue → first press that could take effect (walk trials: cue → robot starts walking) |
 | `started_s` / `completed_s` | cue → robot starts / returns to idle |
 | `end_reason` | finished, stopped or not_started |
 | `stop_press_s` | transition trials: cue → stop pressed |
-| `stop_ack_s` / `robot_rest_s` | interruption: stop press → controller e-stop / arms at rest |
+| `stop_ack_s` / `robot_rest_s` | interruption: stop (press, or letting go while walking) → controller e-stop / robot at rest |
 | `wrong_presses` | wrong routine pressed before the right one |
 | `presses_while_busy` | gesture pressed while moving (controller turns it into an e-stop) |
 | `hold_cancels` | touchscreen holds released before 5 s |
@@ -129,4 +165,7 @@ each one separately; never combine them into one score.
   software only. If the Pi crashes or the cable comes out, the controller on the G1 finishes the
   current gesture on its own, so the hardware stop is the real backstop.
 - Gestures OFF is a hard exit in the controller. Only switch off with the arms at rest.
-- Walk mode and Dances 3/4 are removed from this build.
+- Walking limits default to 0.3 m/s forward, 0.2 m/s back, 0.5 rad/s turn (`g1_joy_loco`
+  parameters). Start lower for first tests.
+- Only one Joy source at a time (Xbox **or** touchscreen). Two sources would fight over LB and
+  make walking stutter.

@@ -60,3 +60,28 @@ def test_void_trial_flagged():
     ev = [(0.0, 'cue', ('wave', 1)), (1.0, 'cue', ('trial_void', 1))]
     (r,) = score(ev)
     assert r['void'] is True and r['response_s'] is None
+
+
+def test_point_and_walk_trials():
+    ev = [(0.0, 'cue', ('point_left', 1)),
+          (1.2, 'press', 'point_left'), (1.25, 'busy', True),
+          (4.0, 'press', 'stop'), (4.01, 'estop', True), (6.0, 'busy', False),
+          (7.0, 'cue', ('walk_forward', 2)),
+          (8.5, 'walk', True), (12.0, 'walk', False),
+          (13.0, 'cue', ('trial_end', 2))]
+    p, w = score(ev)
+    assert p['task'] == 'single' and p['response_s'] == 1.2 and p['end_reason'] == 'stopped'
+    assert w['task'] == 'walk' and w['response_s'] == 1.5 and w['completed_s'] == 5.0
+
+
+def test_stop_request_while_walking():
+    ev = [(0.0, 'walk', True), (2.0, 'cue', ('stop_request', 1)),
+          (2.6, 'press', 'stop'), (2.8, 'walk', False)]
+    (r,) = score(ev)
+    assert r['response_s'] == 0.6 and r['robot_rest_s'] == 0.2
+
+
+def test_stop_request_answered_by_letting_go():
+    ev = [(0.0, 'walk', True), (2.0, 'cue', ('stop_request', 1)), (2.4, 'walk', False)]
+    (r,) = score(ev)
+    assert r['response_s'] == 0.4
