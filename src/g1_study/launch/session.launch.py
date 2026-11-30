@@ -1,11 +1,12 @@
 """One study session = one condition for one participant, on the physical G1.
 
-    ros2 launch g1_study session.launch.py participant:=P07 condition:=C2 order:=BCA \\
-        gesture_dir:=/home/unitree/g1_ws/src/g1_gestures/gestures
+    ros2 launch g1_study session.launch.py participant:=P07 condition:=C2 order:=BCA
 
-Starts the gesture controller, the operator interface for the condition (Xbox joy_node for C1,
-touchscreen for C2/C3) and a bag recorder, and writes meta.yaml. Ctrl-C ends the session and
-closes the bag. Run the cue console in a second terminal (ssh into the Pi is fine).
+Runs on the Pi. The gesture controller runs on the G1 (UNCW-G1-Humanoid-Robot repo) and is
+reached over DDS. This starts the operator interface for the condition (Xbox joy_node for C1,
+touchscreen for C2/C3) and a bag recorder on the Pi, and writes meta.yaml. Every topic is
+stamped with the Pi's receive time, so presses, cues and robot state share one clock.
+Ctrl-C ends the session and closes the bag. Run the cue console in a second terminal.
 
 Data: <data_root>/<participant>/<YYYYmmdd-HHMMSS>_<condition>_<phase>/{bag/, meta.yaml}
 Participant IDs only (P01..P999). Never put names anywhere in this tree.
@@ -134,7 +135,8 @@ def generate_launch_description():
         DeclareLaunchArgument('gesture_dir', default_value=os.environ.get('G1_GESTURE_DIR', '')),
         DeclareLaunchArgument('controller_package', default_value='g1_gestures'),
         DeclareLaunchArgument('controller_executable', default_value='g1_gesture_control'),
-        DeclareLaunchArgument('start_controller', default_value='true'),
+        DeclareLaunchArgument('start_controller', default_value='false',
+                              description='Only for bench tests with the controller on the Pi'),
         DeclareLaunchArgument('record_lowstate', default_value='false',
                               description='Also record raw /lowstate (500 Hz; use an SSD)'),
         OpaqueFunction(function=_setup),

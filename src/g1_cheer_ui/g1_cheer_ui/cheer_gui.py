@@ -51,6 +51,8 @@ class CheerJoyNode(Node):
         heartbeat_hz = float(self.declare_parameter('heartbeat_hz', 5.0).value)
         self.fullscreen = bool(self.declare_parameter('fullscreen', True).value)
         joy_topic = self.declare_parameter('joy_topic', 'joy').value
+        # false = run without /gesture_state (unpatched controller): START is never gated
+        self.require_state = bool(self.declare_parameter('require_state', True).value)
 
         self.joy_pub = self.create_publisher(Joy, joy_topic, 10)
         self.event_pub = self.create_publisher(String, '/cheer_ui_event', 10)
@@ -330,7 +332,9 @@ class CheerWindow(QMainWindow):
     # ---------- robot state ----------
     def refresh_robot(self):
         state, fresh = self.node.robot_state()
-        if not fresh:
+        if not self.node.require_state and not fresh:
+            text, colour, ready = 'NO ROBOT STATE (ungated mode)', '#9e9e9e', True
+        elif not fresh:
             text, colour, ready = 'NO ROBOT STATE - CHECK CONTROLLER', '#e53935', False
         elif not state.get('on') or state.get('fsm') != 801:
             text, colour, ready = 'ROBOT NOT ARMED (researcher: gestures ON)', '#fb8c00', False

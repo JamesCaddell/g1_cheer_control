@@ -1,25 +1,27 @@
 # G1 Cheer Control — physical robot study build
 
-Everything runs on one **Raspberry Pi 5** (Ubuntu 24.04, ROS 2 Jazzy, CycloneDDS) wired straight
-to the G1. One machine = one clock for every press, cue and robot state in the study.
+This repo runs **only on the Raspberry Pi 5** (Ubuntu 24.04, ROS 2 Jazzy, CycloneDDS). It sends
+`sensor_msgs/Joy` over DDS to the gesture controller in **UNCW-G1-Humanoid-Robot**, which runs
+on the G1. The bag is recorded on the Pi, so every press, cue and robot-state message is stamped
+with one clock (the Pi's receive time).
 
 ```
-                          Raspberry Pi 5
- Touchscreen GUI ─┐
- Xbox (joy_node) ─┼─/joy─▶ gesture controller ──/arm_sdk──────────────▶ G1 (192.168.123.x)
- Cue console ─────┤            │   ◀──/lowstate, /api/sport/response───
-                  │            └─/gesture_state (JSON String, 20 Hz)
-                  └─/study/cue                    ros2 bag record (all of the above)
+          Raspberry Pi 5 (this repo)                      G1 onboard PC (192.168.123.164)
+ Touchscreen GUI ─┐                                       UNCW-G1-Humanoid-Robot
+ Xbox (joy_node) ─┼──────── /joy ───── DDS ─────────────▶ g1_gesture_control ──/arm_sdk──▶ arms
+ Cue console ─────┤   ◀──── /gesture_state ── DDS ───────
+                  └─ ros2 bag record (/joy, /study/cue, /cheer_ui_event, /gesture_state, ...)
 ```
 
-| Package | What it is |
+| Folder | What it is |
 |---|---|
 | `src/g1_cheer_ui` | Touchscreen GUI. Publishes `/joy` like the Xbox pad, plus `/cheer_ui_event` |
-| `controller_patch/` | Patched `g1_gesture_control.cpp` + diff. Goes into your `g1_gestures` package |
 | `src/g1_study` | Session launch, researcher cue console, bag analysis |
+| `controller_patch/` | Proposed change to `g1_gestures` in the UNCW repo (stop, wings, `/gesture_state`) |
 
 **Same button map in every condition** (Xbox and touchscreen both go through `JoyHandler`):
 Y = wave · X = wings · B = stop (no-op when idle) · A = continue · SELECT+START = gestures on/off.
+X, B, A and `/gesture_state` need `controller_patch/` applied on the G1.
 
 ## 1. Pi setup (once)
 
@@ -31,30 +33,34 @@ sudo apt install ros-jazzy-ros-base ros-jazzy-rmw-cyclonedds-cpp ros-jazzy-joy \
 
 sudo cp scripts/99-g1-robot-lan.yaml /etc/netplan/ && sudo chmod 600 /etc/netplan/99-g1-robot-lan.yaml
 sudo netplan apply
+mkdir -p ~/g1_cheer_ws/src && cd ~/g1_cheer_ws/src && git clone <this repo> HW_Cheer
 echo 'source ~/g1_cheer_ws/src/HW_Cheer/scripts/pi_env.sh' >> ~/.bashrc
-```
-
-Workspace layout:
-
-```
-~/g1_cheer_ws/src/
-  HW_Cheer/          this repo
-  unitree_ros2/      unitree_hg, unitree_go, unitree_api message packages (cyclonedds_ws/src)
-  g1_msgs/           from UNCW-G1-Humanoid-Robot
-  g1_gestures/       from UNCW-G1-Humanoid-Robot, with controller_patch/ applied
-```
-
-```bash
 cd ~/g1_cheer_ws && colcon build --symlink-install && source install/setup.bash
 ```
 
+Only standard message types cross the wire, so the Pi builds nothing from the UNCW or Unitree
+repos.
+
 ## 2. Bring-up checks (arms clear, researcher holding the Unitree remote)
 
+On the G1 (`ssh unitree@192.168.123.164`), with CycloneDDS and `ROS_DOMAIN_ID=0`:
+
 ```bash
-ros2 topic hz /lowstate                # ~500 Hz: Pi sees the robot
-ros2 run g1_gestures g1_gesture_control --ros-args -p gesture_dir:=$G1_GESTURE_DIR
-ros2 topic echo /gesture_state         # {"on":false,"fsm":...}
+ros2 run g1_gestures g1_gesture_control --ros-args \
+  -p gesture_dir:=/home/unitree/UNCW-G1-Humanoid-Robot/gestures
 ```
+
+On the Pi:
+
+```bash
+ros2 topic echo /gesture_state      # arrives from the G1: {"on":false,"fsm":...}
+ros2 topic info /joy -v             # g1_gesture_control listed as a subscriber
+```
+
+The G1 runs Ubuntu 20.04 (Foxy) and the Pi runs Jazzy. Mixing distros isn't officially
+supported, but plain `Joy` and `String` over CycloneDDS normally work; these two checks are the
+test. If `/gesture_state` never shows up, check both sides use `rmw_cyclonedds_cpp`, domain 0
+and the robot-LAN interface.
 
 Put the robot in the mode that reports fsm 801, then turn gestures on (Xbox SELECT+START, or
 `o` in the cue console). `/gesture_state` should show `"on":true,"fsm":801`. Test with the Xbox
@@ -70,8 +76,9 @@ ros2 launch g1_study session.launch.py participant:=P07 condition:=C2 order:=BCA
 #   order letters: A = C1, B = C2, C = C3   phase:=practice|test (default test)
 ```
 
-It refuses to start unless the participant ID looks like `P07`, the condition and order are
-valid, and `gesture_dir` exists. Ctrl-C ends the session and closes the bag.
+It refuses to start unless the participant ID looks like `P07` and the condition and order are
+valid. The controller keeps running on the G1 between sessions. Ctrl-C ends the session and
+closes the bag.
 
 Terminal 2 (ssh into the Pi is fine):
 
@@ -119,6 +126,7 @@ each one separately; never combine them into one score.
 ## Safety
 
 - A researcher holds the Unitree remote (damping stop) for every trial. The GUI stop is
-  software only; if the Pi crashes the arms stop receiving commands.
+  software only. If the Pi crashes or the cable comes out, the controller on the G1 finishes the
+  current gesture on its own, so the hardware stop is the real backstop.
 - Gestures OFF is a hard exit in the controller. Only switch off with the arms at rest.
 - Walk mode and Dances 3/4 are removed from this build.
