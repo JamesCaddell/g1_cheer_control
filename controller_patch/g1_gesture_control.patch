@@ -1,0 +1,228 @@
+--- g1_gesture_control.orig.cpp	2026-11-30 06:43:53.672049155 -0500
++++ g1_gesture_control.cpp	2026-11-30 06:44:33.613656624 -0500
+@@ -8,7 +8,9 @@
+ #include <thread>
+ #include <unitree_hg/msg/low_cmd.hpp>
+ #include <unitree_hg/msg/low_state.hpp>
++#include <sstream>
+ #include <string>
++#include "std_msgs/msg/string.hpp"
+ #include "sensor_msgs/msg/joy.hpp"
+ #include "unitree_go/msg//wireless_controller.hpp"
+ #include "unitree_api/msg/response.hpp"
+@@ -25,11 +27,15 @@
+ csv files that are located in a gesture folder. There is a script for creating these csv files.
+ The robot will enter a "busy" state when performing a gesture, and if another button for a custom 
+ gesture is pressed during that state, the robot will go back to its initial state. Should work with 
+-either the provided controller or an xbox one depending on which topic is subscribed. Can work with 
+-the simulator if it publishes to low_cmd. DO NOT run with real robot when it is publishing to low_cmd.
++either the provided controller or an xbox one depending on which topic is subscribed.
+ 
+-Subscribers - lowstate; wirelesscontroller or joy
+-Publishers - arm_sdk or low_cmd
++STUDY BUILD (physical robot only): always publishes /arm_sdk, never /lowcmd.
++Joy map (touchscreen GUI and Xbox pad): Y = wave, X = wings, B = stop (no-op when idle),
++A = continue (CSV Wait rows), SELECT + START = gestures on/off.
++Robot state is published at 20 Hz on /gesture_state as a JSON std_msgs/String.
++
++Subscribers - lowstate; wirelesscontroller; joy; api/sport/response
++Publishers - arm_sdk; gesture_status; gesture_state
+ 
+ */
+ 
+@@ -93,7 +99,7 @@
+ 
+  public:
+   CustomGestureController() : Node("custom_gesture_controller"), otg_(CONTROL_DT) {
+-    bool is_sim = declare_parameter<bool>("is_sim", false);
++    gesture_dir_ = declare_parameter<std::string>("gesture_dir", "gestures");
+     for (int i = 0; i < DOF; ++i) {
+       input_.max_velocity[i]         = max_v;
+       input_.max_acceleration[i]     = max_a;
+@@ -108,16 +114,16 @@
+       measured_velocity_[i] = 0.0;
+     }
+ 
+-    if (is_sim) {
+-      pub_ = this->create_publisher<LowCmd>("/lowcmd", 10);
+-      fsm_id = 801;
+-      main_gesture_flag = true;
+-    } else {
+-      pub_ = this->create_publisher<LowCmd>("/arm_sdk", 10);
+-    }
++    // Physical robot only. Never publish /lowcmd from this node.
++    pub_ = this->create_publisher<LowCmd>("/arm_sdk", 10);
++    RCLCPP_INFO(get_logger(), "Publishing /arm_sdk; gesture_dir = %s", gesture_dir_.c_str());
+ 
+     status_pub_ = this->create_publisher<g1_msgs::msg::StatusRequest>("/gesture_status", 10);
+ 
++    // Plain-String robot state for the touchscreen GUI and the study bag
++    state_pub_ = this->create_publisher<std_msgs::msg::String>("/gesture_state", 10);
++    state_timer_ = create_wall_timer(50ms, [this]() { PublishState(); });
++
+     lowstate_sub_ = this->create_subscription<LowState>(
+       "/lowstate", 10,
+       [this](const LowState::SharedPtr msg) { StateCallback(msg); });
+@@ -153,6 +159,10 @@
+   rclcpp::Subscription<sensor_msgs::msg::Joy>::SharedPtr joy_suber_;
+   rclcpp::Subscription<unitree_api::msg::Response>::SharedPtr fsm_sub_;
+   rclcpp::TimerBase::SharedPtr timer_;
++  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr state_pub_;
++  rclcpp::TimerBase::SharedPtr state_timer_;
++  std::string gesture_dir_;
++  static constexpr size_t CSV_MIN_COLUMNS = 30;   // 12 + 17 joints + flag column (index 29)
+ 
+   LowState current_low_state_;
+ 
+@@ -313,6 +323,16 @@
+ 
+   }
+ 
++  void PublishState() {
++    nlohmann::json j = {
++      {"on", main_gesture_flag}, {"fsm", fsm_id}, {"busy", busy_flag}, {"e_stop", e_stop},
++      {"type", static_cast<int>(gesture_type)}, {"row", csv_tracker}, {"rows", csv_size},
++      {"waiting", waiting_for_user}, {"state_rx", state_received_}};
++    std_msgs::msg::String m;
++    m.data = j.dump();
++    state_pub_->publish(m);
++  }
++
+   bool HandleRegular() {
+     if (set_ruckig_flag) {
+       for (int i = 0; i < 17; i++) {
+@@ -492,10 +512,17 @@
+   }
+ 
+   void JoyHandler(sensor_msgs::msg::Joy::SharedPtr message) {
++    // Guard: indices up to buttons[14] and axes[5] are read below
++    if (message->buttons.size() < 15 || message->axes.size() < 6) {
++      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000,
++        "Ignoring Joy with %zu buttons / %zu axes (need >= 15 / 6)",
++        message->buttons.size(), message->axes.size());
++      return;
++    }
+     // Method for knowing when a butten has been released so presses don't repeat. Joy msg is different from wireless controller msg
+     if (btn_flag_joy) {
+         int press_counter = 0;
+-        int msg_btn_size = 21;
++        int msg_btn_size = static_cast<int>(std::min<size_t>(message->buttons.size(), 21));
+         for (int i = 0; i < msg_btn_size; i++) {
+             if (message->buttons[i] == 1) {
+                 break;
+@@ -547,6 +574,23 @@
+     // Buttons flip the btn_flag (flips back when released), 
+     // the busy_flag (flips back when gesture completes), 
+     // and e_stop flag (flips back when gesture completes)
++    else if (message->buttons[1] == 1) {    // B = dedicated STOP (no-op when idle)
++      if (busy_flag && !e_stop) {
++        RCLCPP_WARN(this->get_logger(), "STOP (joy)");
++        e_stop = true;
++      }
++      btn_flag_joy = true;
++    }
++    else if (message->buttons[2] == 1) {    // X = wings
++      CsvButton("wings.csv");
++      btn_flag_joy = true;
++    }
++    else if (message->buttons[0] == 1) {    // A = continue (CSV Wait rows)
++      if (waiting_for_user) {
++        user_flag = true;
++      }
++      btn_flag_joy = true;
++    }
+     else if (message->buttons[4] == 1 && message->axes[5] == -1) {    // R2 + SELECT
+       PointButton(4, static_gestures.Pre_Point, {point_vel, point_acc, point_jerk});
+       pd_scale = 5.0;
+@@ -563,7 +607,7 @@
+       btn_flag_joy = true;
+     }
+     else if (message->buttons[3] == 1) {    // Y
+-      CsvButton("gestures/wave.csv");
++      CsvButton("wave.csv");
+       btn_flag_joy = true;
+     }
+     else if (message->buttons[6] == 1 && message->buttons[4] == 1) {    // START + SELECT
+@@ -651,23 +695,23 @@
+       //   input_.max_acceleration[i]     = 4.0;
+       //   input_.max_jerk[i]             = 8.0;
+       // }
+-      CsvButton("gestures/pom_poms.csv");
++      CsvButton("pom_poms.csv");
+       btn_flag = false;
+       
+     } else if ((data->keys == 514) && (btn_flag)) { // L1 + B
+-      CsvButton("gestures/pom_right.csv");
++      CsvButton("pom_right.csv");
+       btn_flag = false;
+ 
+     } else if ((data->keys == 1026) && (btn_flag)) { // L1 + X
+-      CsvButton("gestures/pom_left.csv");
++      CsvButton("pom_left.csv");
+       btn_flag = false;
+ 
+     } else if ((data->keys == 2050) && (btn_flag)) { // L1 + Y
+-      CsvButton("gestures/wave.csv");
++      CsvButton("wave.csv");
+       btn_flag = false;
+ 
+     } else if ((data->keys == 4098) && (btn_flag)) { // L1 + UP
+-      CsvButton("gestures/wings.csv");
++      CsvButton("wings.csv");
+       btn_flag = false;
+     
+     } else if ((data->keys == 32770) && (btn_flag)) { // L1 + LEFT
+@@ -769,10 +813,21 @@
+   void CsvButton(std::string gesture_name) {
+     if (!(busy_flag)) {
+       std::lock_guard<std::mutex> lock(target_mutex_);
+-      std::ifstream GestureFile(gesture_name);
++      const std::string path = gesture_dir_ + "/" + gesture_name;
++      std::ifstream GestureFile(path);
++      if (!GestureFile.is_open()) {
++        RCLCPP_ERROR(this->get_logger(), "Gesture file not found: %s", path.c_str());
++        return;
++      }
+       std::string raw_csv;
+-      getline (GestureFile, raw_csv);
++      getline (GestureFile, raw_csv);   // header
++      std::vector<std::vector<std::string>> loaded;
++      int line_no = 1;
+       while (getline (GestureFile, raw_csv)) {
++        line_no++;
++        if (raw_csv.empty() || raw_csv == "\r") {
++          continue;
++        }
+         std::stringstream ss(raw_csv);
+         std::string cell;
+         std::vector<std::string> row;
+@@ -780,8 +835,28 @@
+         while (std::getline(ss, cell, ',')) {
+           row.push_back(cell);
+         }
+-        csv_data.push_back(row);
++        if (row.size() < CSV_MIN_COLUMNS) {
++          RCLCPP_ERROR(this->get_logger(), "%s line %d has %zu columns (need %zu); not running",
++                       path.c_str(), line_no, row.size(), CSV_MIN_COLUMNS);
++          return;
++        }
++        try {
++          const int flag = std::stoi(row[29]);
++          if (flag == Regular || flag == Continuous) {   // rows that read joint targets
++            for (size_t i = 12; i < 29; i++) { (void)std::stof(row[i]); }
++          }
++        } catch (const std::exception &) {
++          RCLCPP_ERROR(this->get_logger(), "%s line %d has a non-numeric value; not running",
++                       path.c_str(), line_no);
++          return;
++        }
++        loaded.push_back(row);
++      }
++      if (loaded.empty()) {
++        RCLCPP_ERROR(this->get_logger(), "%s has no rows; not running", path.c_str());
++        return;
+       }
++      csv_data = std::move(loaded);
+ 
+       csv_size = csv_data.size();
+       csv_tracker = 0;

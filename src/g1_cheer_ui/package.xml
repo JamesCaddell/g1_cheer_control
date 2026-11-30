@@ -2,13 +2,15 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>g1_cheer_ui</name>
-  <version>0.3.0</version>
+  <version>0.4.0</version>
   <description>Touchscreen command interface for UNCW Unitree G1 cheer routines.</description>
   <maintainer email="cst8014@uncw.edu">UNCW G1 HCD Team</maintainer>
   <license>Apache-2.0</license>
   <buildtool_depend>ament_python</buildtool_depend>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>std_msgs</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>python3-pyqt6</exec_depend>
   <exec_depend>python3-pyqt6.qtmultimedia</exec_depend>

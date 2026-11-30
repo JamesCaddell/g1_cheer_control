@@ -3,3 +3,11 @@ install/
 log/
 __pycache__/
 *.pyc
+
+# Study data never goes in git (IRB). Keep it on approved storage.
+study_data/
+*.mcap
+*.db3
+all_trials.csv
+trials.csv
+events.csv

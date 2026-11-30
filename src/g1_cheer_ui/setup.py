@@ -6,7 +6,7 @@ package_name = 'g1_cheer_ui'
 
 setup(
     name=package_name,
-    version='0.3.0',
+    version='0.4.0',
     packages=find_packages(exclude=['test']),
     data_files=[
         ('share/ament_index/resource_index/packages',
@@ -24,7 +24,6 @@ setup(
     entry_points={
         'console_scripts': [
             'cheer_gui = g1_cheer_ui.cheer_gui:main',
-            'cheer_receiver = g1_cheer_ui.cheer_receiver:main',
         ],
     },
 )
