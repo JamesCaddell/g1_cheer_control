@@ -28,7 +28,7 @@ from PyQt6.QtCore import QElapsedTimer, QTimer, Qt, QUrl
 from PyQt6.QtMultimedia import QMediaPlayer
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 from PyQt6.QtWidgets import (QApplication, QButtonGroup, QHBoxLayout, QLabel, QMainWindow,
-                             QPushButton, QStackedWidget, QVBoxLayout, QWidget)
+                             QPushButton, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
 from g1_cheer_ui import joy_map
 
@@ -126,6 +126,12 @@ class CheerJoyNode(Node):
             self._state_time = time.monotonic()
 
 
+def _grow(widget):
+    """Let a button grow with the screen (layout is tuned for 1024x600 and up)."""
+    widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+    return widget
+
+
 def _label(text, size, weight=700):
     lbl = QLabel(text)
     lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -170,7 +176,7 @@ class CheerWindow(QMainWindow):
             'QPushButton:disabled { background-color: #555; color: #bbb; }')
         self.start_button.pressed.connect(self.begin_hold)
         self.start_button.released.connect(self.end_hold)
-        left.addWidget(self.start_button)
+        left.addWidget(_grow(self.start_button), 3)
         left.addWidget(_label('DANCE ROUTINES', 13))
 
         self.dance_group = QButtonGroup(self)
@@ -180,12 +186,15 @@ class CheerWindow(QMainWindow):
             btn = QPushButton(text)
             btn.setCheckable(True)
             btn.setMinimumSize(190, 70)
-            btn.setStyleSheet('font-size: 16px; font-weight: 650; padding: 4px;')
+            btn.setStyleSheet(
+                'QPushButton { font-size: 16px; font-weight: 650; padding: 4px;'
+                ' border: 2px solid #9e9e9e; border-radius: 8px; background: #fafafa; }'
+                'QPushButton:checked { background: #1565c0; color: white;'
+                ' border: 3px solid #0d47a1; }')
             btn.clicked.connect(lambda _=False, k=key: self.select(k))
             self.dance_group.addButton(btn)
             self.dance_buttons[key] = btn
-            left.addWidget(btn)
-        left.addStretch(1)
+            left.addWidget(_grow(btn), 2)
 
         # ---- centre: preview ----
         centre = QVBoxLayout()
@@ -211,7 +220,6 @@ class CheerWindow(QMainWindow):
 
         # ---- right: stop ----
         right = QVBoxLayout()
-        right.addStretch(1)
         right.addWidget(_label('SOFTWARE MOTION STOP', 12))
         self.stop_button = QPushButton('STOP\nMOTION')
         self.stop_button.setMinimumSize(190, 160)
@@ -219,8 +227,7 @@ class CheerWindow(QMainWindow):
             'font-size: 26px; font-weight: 900; background-color: #c62828; color: white;'
             ' border: 3px solid #8e0000; border-radius: 12px;')
         self.stop_button.clicked.connect(self.stop_pressed)
-        right.addWidget(self.stop_button)
-        right.addStretch(1)
+        right.addWidget(_grow(self.stop_button), 1)
 
         content.addLayout(left, 0)
         content.addLayout(centre, 1)
@@ -241,6 +248,7 @@ class CheerWindow(QMainWindow):
         if self.hold_triggered or self.hold_timer.isActive():
             return                       # can't change routine mid-hold
         self.selected = key
+        self.dance_buttons[key].setChecked(True)
         self.node.log_event(f'select:{key}')
         name = ROUTINES[key][0].replace('\n', ' - ')
         self.preview_ready = self.show_preview(ROUTINES[key][2])
