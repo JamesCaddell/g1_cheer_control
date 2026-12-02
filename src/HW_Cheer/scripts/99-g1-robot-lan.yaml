@@ -1,0 +1,10 @@
+# /etc/netplan/99-g1-robot-lan.yaml  (then: sudo chmod 600 it && sudo netplan apply)
+# Static address on the G1's robot LAN. Wi-Fi stays free for internet / ssh.
+# Pick an address nothing else uses (the G1 PC2 is .164, the motion board is .161).
+network:
+  version: 2
+  ethernets:
+    eth0:
+      dhcp4: false
+      addresses: [192.168.123.222/24]
+      optional: true
